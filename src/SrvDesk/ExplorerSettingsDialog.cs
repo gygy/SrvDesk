@@ -67,24 +67,6 @@ internal sealed class ExplorerSettingsDialog : Form, IEmbeddedSettingsPage
         var common = ThemedSettingsChrome.CreateSection("常用显示", [
             _ext, _hidden, _fullPath, _osFiles, BuildLaunchRow(),
         ]);
-        var locations = ThemedSettingsChrome.CreateSection(AppLang.L("位置与路径", "Locations"), [
-            BuildLinkRow(
-                AppLang.L("文档 / 图片 / 下载 位置", "Documents / Pictures / Downloads"),
-                AppLang.L("更改位置…", "Change…"),
-                () =>
-                {
-                    using var d = new UserFoldersLocationDialog();
-                    d.ShowDialog(TopLevelControl);
-                }),
-            BuildLinkRow(
-                AppLang.L("软件默认安装位置", "Default install location"),
-                AppLang.L("更改位置…", "Change…"),
-                () =>
-                {
-                    using var d = new DefaultInstallPathDialog();
-                    d.ShowDialog(TopLevelControl);
-                }),
-        ]);
         var quickAccess = ThemedSettingsChrome.CreateSection("快速访问", [
             _recent, _frequent, _office, _emptyDrives, _iconsOnly,
         ]);
