@@ -4,6 +4,12 @@ All notable changes to SrvDesk are documented here.
 
 ## [Unreleased]
 
+## [1.0.190] - 2026-11-29
+
+### Fixed
+
+- Default install path dialog: bottom action buttons were clipped on smaller windows; increased the window height and let the rows size to content
+
 ## [1.0.189] - 2026-11-29
 
 ### Added

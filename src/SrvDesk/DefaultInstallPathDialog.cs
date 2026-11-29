@@ -24,8 +24,8 @@ internal sealed class DefaultInstallPathDialog : Form
         StartPosition = FormStartPosition.CenterParent;
         Font = UiFit.UiFont;
         BackColor = AppTheme.Surface;
-        ClientSize = UiScale.Size(620, 420);
-        MinimumSize = UiScale.Size(580, 400);
+        ClientSize = UiScale.Size(620, 520);
+        MinimumSize = UiScale.Size(580, 500);
 
         var body = ThemedSettingsChrome.CreateBodyPanel();
         body.AutoScroll = false;
@@ -48,9 +48,10 @@ internal sealed class DefaultInstallPathDialog : Form
             ColumnCount = 1,
             RowCount = 3,
         };
+        // 三行都按内容自适应：底部按钮行不再被剩余空间挤压裁切
         root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        root.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
+        root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
 
         var form = new TableLayoutPanel
         {
