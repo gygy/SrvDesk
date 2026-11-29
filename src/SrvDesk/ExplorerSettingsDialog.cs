@@ -67,6 +67,24 @@ internal sealed class ExplorerSettingsDialog : Form, IEmbeddedSettingsPage
         var common = ThemedSettingsChrome.CreateSection("常用显示", [
             _ext, _hidden, _fullPath, _osFiles, BuildLaunchRow(),
         ]);
+        var locations = ThemedSettingsChrome.CreateSection(AppLang.L("位置与路径", "Locations"), [
+            BuildLinkRow(
+                AppLang.L("文档 / 图片 / 下载 位置", "Documents / Pictures / Downloads"),
+                AppLang.L("更改位置…", "Change…"),
+                () =>
+                {
+                    using var d = new UserFoldersLocationDialog();
+                    d.ShowDialog(TopLevelControl);
+                }),
+            BuildLinkRow(
+                AppLang.L("软件默认安装位置", "Default install location"),
+                AppLang.L("更改位置…", "Change…"),
+                () =>
+                {
+                    using var d = new DefaultInstallPathDialog();
+                    d.ShowDialog(TopLevelControl);
+                }),
+        ]);
         var quickAccess = ThemedSettingsChrome.CreateSection("快速访问", [
             _recent, _frequent, _office, _emptyDrives, _iconsOnly,
         ]);
@@ -84,6 +102,7 @@ internal sealed class ExplorerSettingsDialog : Form, IEmbeddedSettingsPage
         body.Controls.Add(quickAccess);
         body.Controls.Add(folderOpts);
         body.Controls.Add(common);
+        body.Controls.Add(locations);
 
         ThemedSettingsChrome.MountEmbedded(
             this,
@@ -112,6 +131,36 @@ internal sealed class ExplorerSettingsDialog : Form, IEmbeddedSettingsPage
     public bool SupportsApplyToSystem => true;
 
     public void ApplyToSystem() => ApplyTaskbarToSystem();
+
+    /// <summary>左侧名称、右侧一个入口按钮：打开独立对话框（不写系统设置）。</summary>
+    private static Control BuildLinkRow(string label, string buttonText, Action open)
+    {
+        var rowH = Math.Max(UiScale.S(36), UiFit.ControlHeight() + UiScale.S(8));
+        var row = new Panel
+        {
+            Height = rowH,
+            Margin = new Padding(0, 0, 0, UiScale.S(4)),
+            MinimumSize = new Size(UiScale.S(200), rowH),
+            Padding = new Padding(UiScale.S(4), UiScale.S(3), UiScale.S(8), UiScale.S(3)),
+            BackColor = Color.Transparent,
+        };
+        var text = new Label
+        {
+            Text = label,
+            Dock = DockStyle.Fill,
+            TextAlign = ContentAlignment.MiddleLeft,
+            AutoEllipsis = false,
+            ForeColor = AppTheme.TextMain,
+            BackColor = Color.Transparent,
+        };
+        var btn = ThemedSettingsChrome.CreateButton(buttonText, false);
+        UiFit.FitButton(btn, padding: 24);
+        btn.Dock = DockStyle.Right;
+        btn.Click += (_, _) => open();
+        row.Controls.Add(text);
+        row.Controls.Add(btn);
+        return row;
+    }
 
     private Control BuildLaunchRow()
     {

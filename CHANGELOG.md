@@ -4,6 +4,12 @@ All notable changes to SrvDesk are documented here.
 
 ## [Unreleased]
 
+## [1.0.191] - 2026-11-29
+
+### Added
+
+- File Explorer page: new "Locations" section at the top with shortcuts to Documents/Pictures/Downloads location and the default software install location
+
 ## [1.0.190] - 2026-11-29
 
 ### Fixed
