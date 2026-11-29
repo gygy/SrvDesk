@@ -71,24 +71,7 @@ internal static class CommonSoftwareHelper
     }
 
     /// <summary>仅看已缓存结果，绝不在 UI 线程触发 where/PowerShell 慢探测。</summary>
-    public static bool IsWingetAvailableCached()
-    {
-        if (_wingetPath is not null) return true;
-        if (!_wingetDiscoveryDone)
-        {
-            // 只跑快路径，避免打开窗口时卡在「检测中」
-            foreach (var candidate in DiscoverWingetCandidatesFast())
-            {
-                if (!ProbeWinget(candidate)) continue;
-                _wingetPath = candidate;
-                _wingetDiscoveryDone = true;
-                ApplyLog.Write("检测到 winget：" + candidate);
-                return true;
-            }
-        }
-
-        return _wingetPath is not null;
-    }
+    public static bool IsWingetAvailableCached() => _wingetPath is not null;
 
     public static void ResetWingetDiscovery()
     {

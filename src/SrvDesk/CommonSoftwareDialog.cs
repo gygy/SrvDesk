@@ -20,6 +20,8 @@ internal sealed class CommonSoftwareDialog : Form
     private InstallFilterKind _installFilterKind = InstallFilterKind.All;
     private int _categoryHover = -1;
     private string? _busyItemId;
+    private bool _buildingList;
+    private bool _rebuildPending;
 
     private enum InstallFilterKind
     {
@@ -176,8 +178,9 @@ internal sealed class CommonSoftwareDialog : Form
         Load += (_, _) =>
         {
             // 先快速画出列表，状态检测放到后台，避免卡在「正在打开」
+            CommonSoftwareHelper.EnsureStatusCacheSkeleton(CommonSoftwareCatalog.All);
             if (_categoryMenu.SelectedIndex < 0) _categoryMenu.SelectedIndex = 0;
-            BuildList();
+            else BuildList();
             SetRowsPendingStatus();
             _wingetHint.Text = AppLang.L("正在检测软件状态…", "Detecting software status…");
             // 勿在此处 WarmUp（winget source update）；等状态刷完后再预热，否则会抢锁导致一直「检测中」
@@ -189,9 +192,6 @@ internal sealed class CommonSoftwareDialog : Form
             {
                 _selectedCategoryKey = CategoryDefs[_categoryMenu.SelectedIndex].Key;
                 BuildList();
-                // 切分类时立刻用缓存刷状态，避免新行一直停在「检测中…」
-                foreach (var row in _rows.Values)
-                    row.RefreshStatus();
             }
         };
         _installFilter.SelectedIndexChanged += (_, _) =>
@@ -204,8 +204,6 @@ internal sealed class CommonSoftwareDialog : Form
                 _ => InstallFilterKind.All,
             };
             BuildList();
-            foreach (var row in _rows.Values)
-                row.RefreshStatus();
         };
     }
 
@@ -444,41 +442,86 @@ internal sealed class CommonSoftwareDialog : Form
         return header;
     }
 
-    private void BuildList()
+    private async void BuildList()
     {
-        _listHost.SuspendLayout();
-        _listHost.AutoScroll = false;
-        _listHost.AutoScrollMinSize = Size.Empty;
-        _listHost.AutoScrollPosition = Point.Empty;
-        _listHost.Controls.Clear();
-        _rows.Clear();
-
-        IEnumerable<CommonSoftwareItem> items = _selectedCategoryKey == "全部"
-            ? CommonSoftwareCatalog.GetAll()
-            : CommonSoftwareCatalog.GetAll().Where(x => x.Category == _selectedCategoryKey);
-        items = items.Where(MatchesInstallFilter);
-
-        var rowH = CommonSoftwareRow.PreferredHeight;
-        var y = 0;
-        var alt = false;
-        var w = Math.Max(680, Math.Max(0, _listHost.ClientSize.Width - SystemInformation.VerticalScrollBarWidth));
-        foreach (var item in items)
+        if (_buildingList)
         {
-            var row = new CommonSoftwareRow(item, rowH, alt ? AppTheme.RowAlt : AppTheme.SurfaceCard, OnInstall, OnUninstall);
-            row.SetBounds(0, y, w, rowH);
-            row.Anchor = AnchorStyles.Top | AnchorStyles.Left;
-            _listHost.Controls.Add(row);
-            _rows[item.Id] = row;
-            y += rowH;
-            alt = !alt;
+            _rebuildPending = true;
+            return;
         }
+        _buildingList = true;
+        Enabled = false;
+        _wingetHint.Text = AppLang.L("正在加载软件列表…", "Loading software list…");
+        _listHost.SuspendLayout();
+        var batch = System.Diagnostics.Stopwatch.StartNew();
+        try
+        {
+            _listHost.AutoScroll = false;
+            _listHost.AutoScrollMinSize = Size.Empty;
+            _listHost.AutoScrollPosition = Point.Empty;
+            _rows.Clear();
+            while (_listHost.Controls.Count > 0)
+            {
+                _listHost.Controls[0].Dispose();
+                if (batch.ElapsedMilliseconds >= 30)
+                {
+                    await Task.Yield();
+                    if (IsDisposed) return;
+                    batch.Restart();
+                }
+            }
 
-        _listHost.AutoScrollMinSize = new Size(0, y);
-        _listHost.AutoScroll = true;
-        _listHost.AutoScrollPosition = Point.Empty;
-        _listHost.ResumeLayout(true);
-        _listHost.Resize -= OnListHostResize;
-        _listHost.Resize += OnListHostResize;
+            IEnumerable<CommonSoftwareItem> items = _selectedCategoryKey == "全部"
+                ? CommonSoftwareCatalog.GetAll()
+                : CommonSoftwareCatalog.GetAll().Where(x => x.Category == _selectedCategoryKey);
+            items = items.Where(MatchesInstallFilter).ToArray();
+
+            var rowH = CommonSoftwareRow.PreferredHeight;
+            var y = 0;
+            var alt = false;
+            var w = Math.Max(680, Math.Max(0, _listHost.ClientSize.Width - SystemInformation.VerticalScrollBarWidth));
+            foreach (var item in items)
+            {
+                var row = new CommonSoftwareRow(item, rowH, alt ? AppTheme.RowAlt : AppTheme.SurfaceCard, OnInstall, OnUninstall);
+                row.SetBounds(0, y, w, rowH);
+                row.Anchor = AnchorStyles.Top | AnchorStyles.Left;
+                _listHost.Controls.Add(row);
+                _rows[item.Id] = row;
+                row.RefreshStatus();
+                y += rowH;
+                alt = !alt;
+                if (batch.ElapsedMilliseconds >= 30)
+                {
+                    await Task.Yield();
+                    if (IsDisposed) return;
+                    batch.Restart();
+                }
+            }
+
+            _listHost.AutoScrollMinSize = new Size(0, y);
+            _listHost.AutoScroll = true;
+            _listHost.AutoScrollPosition = Point.Empty;
+            _listHost.Resize -= OnListHostResize;
+            _listHost.Resize += OnListHostResize;
+        }
+        catch (Exception ex)
+        {
+            if (!IsDisposed) _wingetHint.Text = AppLang.L("加载软件列表失败：", "Failed to load software list: ") + ex.Message;
+        }
+        finally
+        {
+            _buildingList = false;
+            if (!IsDisposed)
+            {
+                _listHost.ResumeLayout(true);
+                Enabled = true;
+                if (_rebuildPending)
+                {
+                    _rebuildPending = false;
+                    BuildList();
+                }
+            }
+        }
     }
 
     private void OnListHostResize(object? sender, EventArgs e)
@@ -551,8 +594,6 @@ internal sealed class CommonSoftwareDialog : Form
         {
             try
             {
-                if (forceRefresh)
-                    CommonSoftwareHelper.InvalidateStatusCache();
                 CommonSoftwareHelper.PrefetchStatuses(CommonSoftwareCatalog.All);
                 _ = CommonSoftwareHelper.IsWingetAvailable();
             }
@@ -587,7 +628,7 @@ internal sealed class CommonSoftwareDialog : Form
 
     private int _statusLoadGen;
 
-    private void RefreshAll()
+    private async void RefreshAll()
     {
         // UI 线程禁止慢探测 winget
         var wingetOk = CommonSoftwareHelper.IsWingetAvailableCached();
@@ -600,8 +641,18 @@ internal sealed class CommonSoftwareDialog : Form
         // 状态筛选依赖缓存：检测完成后按筛选重建，避免仍停在「全部」快照
         if (_installFilterKind != InstallFilterKind.All || _rows.Count == 0)
             BuildList();
-        foreach (var row in _rows.Values)
-            row.RefreshStatus();
+        var gen = _statusLoadGen;
+        var batch = System.Diagnostics.Stopwatch.StartNew();
+        foreach (var row in _rows.Values.ToArray())
+        {
+            if (IsDisposed || gen != _statusLoadGen) return;
+            if (!row.IsDisposed) row.RefreshStatus();
+            if (batch.ElapsedMilliseconds >= 30)
+            {
+                await Task.Yield();
+                batch.Restart();
+            }
+        }
     }
 
     private bool _installBusy;
@@ -1293,6 +1344,7 @@ internal sealed class CommonSoftwareDialog : Form
             };
 
             SetPendingDetect();
+            Disposed += (_, _) => _statusTip.Dispose();
         }
 
         private void LayoutColumns()
@@ -1352,8 +1404,8 @@ internal sealed class CommonSoftwareDialog : Form
             if (_item.IsWingetBootstrap)
             {
                 // 包在但命令不可用：提示点「修复安装」
-                _install.Text = CommonSoftwareHelper.IsWingetAvailable() ? "修复安装" : "一键安装";
-                if (!CommonSoftwareHelper.IsWingetAvailable() && s.Version.Length > 0)
+                _install.Text = CommonSoftwareHelper.IsWingetAvailableCached() ? "修复安装" : "一键安装";
+                if (!CommonSoftwareHelper.IsWingetAvailableCached() && s.Version.Length > 0)
                     _install.Text = "修复安装";
             }
 
