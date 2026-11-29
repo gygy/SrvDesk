@@ -4,6 +4,13 @@ All notable changes to SrvDesk are documented here.
 
 ## [Unreleased]
 
+## [1.0.193] - 2026-11-29
+
+### Changed
+
+- Common software list loads in batches, so switching categories no longer freezes the window
+- Interface polish: header resource meter, DNS settings, health overview, system info, and my plans pages
+
 ## [1.0.192] - 2026-11-29
 
 ### Fixed
