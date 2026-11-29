@@ -38,3 +38,9 @@ alwaysApply: true
 
 仅 Agent 自己改代码、用户未要求出包时，可用 `dotnet build -c Release` 做编译检查。  
 **一旦要给用户试 / 发布，必须再跑无参数的 `.\scripts\publish.ps1`。**
+
+## Release 说明（GitHub Release 正文，强制）
+
+- 只写面向用户的内容：版本号、新增 / 修复 / 变更、使用注意事项
+- **禁止**写内部构建过程：Obfuscar、BLA、混淆/加固方式、stealth 强度、SHA、构建机器、`publish.ps1` 步骤等
+- 发布后用 `gh release view <tag> --json body` 自检一遍正文，发现内部说明立即 `gh release edit` 清掉
