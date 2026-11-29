@@ -4,6 +4,12 @@ All notable changes to SrvDesk are documented here.
 
 ## [Unreleased]
 
+## [1.0.192] - 2026-11-29
+
+### Fixed
+
+- File Explorer page: the "Locations" entries added in 1.0.191 were placed on an unused page and did not appear; they now show on the main File Explorer page as links in the section header (Documents / Pictures / Downloads, default install location)
+
 ## [1.0.191] - 2026-11-29
 
 ### Added

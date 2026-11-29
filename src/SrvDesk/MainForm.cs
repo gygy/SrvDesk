@@ -490,6 +490,7 @@ internal sealed class MainForm : Form
             ]),
         ]));
         _groups.Add((AppLang.L("资源管理器", "File Explorer"), [
+            (LocationsSectionTitle, []),
             (AppLang.L("常用显示", "Common views"), [
                 _fileExt, _hiddenFiles, _fullPath, _hideOs, _launchThisPc,
                 _hideSpotlight, _noDupDrives, _noLowDisk, _hideHomeGallery, _noSnapAssist, _xferDetails,
@@ -2818,7 +2819,7 @@ internal sealed class MainForm : Form
             foreach (var (sectionTitle, rows) in group.Sections)
             {
                 var ordered = OrderRowsByRecommend(rows);
-                var section = BuildGroupSection(sectionTitle, ordered);
+                var section = BuildGroupSection(sectionTitle, ordered, HeaderLinksFor(sectionTitle));
                 section.Location = new Point(0, y);
                 wrap.Controls.Add(section);
                 sections.Add(new ActiveSection
@@ -3114,7 +3115,28 @@ internal sealed class MainForm : Form
         return ordered;
     }
 
-    private Panel BuildGroupSection(string title, SettingRow[] rows)
+    /// <summary>资源管理器 → 位置与路径：分组标题栏右侧的入口链接（打开独立对话框，不改设置项）。</summary>
+    private static string LocationsSectionTitle => AppLang.L("位置与路径", "Locations");
+
+    private (string Text, Action Click)[]? HeaderLinksFor(string sectionTitle)
+    {
+        if (sectionTitle != LocationsSectionTitle) return null;
+        return new (string Text, Action Click)[]
+        {
+            (AppLang.L("文档 / 图片 / 下载位置…", "Documents / Pictures / Downloads…"), () =>
+            {
+                using var d = new UserFoldersLocationDialog();
+                d.ShowDialog(this);
+            }),
+            (AppLang.L("软件默认安装位置…", "Default install location…"), () =>
+            {
+                using var d = new DefaultInstallPathDialog();
+                d.ShowDialog(this);
+            }),
+        };
+    }
+
+    private Panel BuildGroupSection(string title, SettingRow[] rows, (string Text, Action Click)[]? headerLinks = null)
     {
         const int headerH = 38;
         var rowH = SettingListLayout.RowHeight;
@@ -3206,13 +3228,51 @@ internal sealed class MainForm : Form
         restoreGroup.Click += (_, _) => RestoreGroup(title, rows);
         head.Controls.Add(restoreGroup);
 
+        // 入口链接分组（如「位置与路径」）：不显示「恢复本组默认」，右侧放自定义链接
+        var headLinkCtrls = new List<LinkLabel>();
+        if (headerLinks is { Length: > 0 })
+        {
+            restoreGroup.Visible = false;
+            foreach (var (text, click) in headerLinks)
+            {
+                var link = new LinkLabel
+                {
+                    Text = text,
+                    AutoSize = true,
+                    Anchor = AnchorStyles.Top | AnchorStyles.Right,
+                    LinkColor = AppTheme.PrimaryDark,
+                    ActiveLinkColor = AppTheme.Primary,
+                    VisitedLinkColor = AppTheme.PrimaryDark,
+                    BackColor = Color.Transparent,
+                };
+                link.Click += (_, _) => click();
+                head.Controls.Add(link);
+                headLinkCtrls.Add(link);
+            }
+        }
+
         void LayoutSectionHeader()
         {
             head.Width = section.Width;
             body.Width = section.Width;
-            var linkW = Math.Max(restoreGroup.PreferredSize.Width, UiFit.TextWidth(restoreGroup.Text) + 4);
-            restoreGroup.Location = new Point(Math.Max(80, section.Width - linkW - 12), 8);
-            titleLabel.Width = Math.Max(80, restoreGroup.Left - titleLabel.Left - 8);
+            if (headLinkCtrls.Count > 0)
+            {
+                var right = section.Width - 12;
+                for (var i = headLinkCtrls.Count - 1; i >= 0; i--)
+                {
+                    var link = headLinkCtrls[i];
+                    var w = Math.Max(link.PreferredSize.Width, UiFit.TextWidth(link.Text) + 4);
+                    link.Location = new Point(Math.Max(80, right - w), 8);
+                    right = link.Left - 16;
+                }
+                titleLabel.Width = Math.Max(80, right - titleLabel.Left);
+            }
+            else
+            {
+                var linkW = Math.Max(restoreGroup.PreferredSize.Width, UiFit.TextWidth(restoreGroup.Text) + 4);
+                restoreGroup.Location = new Point(Math.Max(80, section.Width - linkW - 12), 8);
+                titleLabel.Width = Math.Max(80, restoreGroup.Left - titleLabel.Left - 8);
+            }
             foreach (var row in rows)
                 row.ApplyLayoutWidth(section.Width);
         }
