@@ -2675,6 +2675,17 @@ Get-AppxPackage -Name '{name}*' | Remove-AppxPackage
     private static CommonSoftwareStatus QueryWingetStatus()
     {
         // 状态扫描只用快路径，避免 where/PowerShell 把「检测中」拖死
+        if (_wingetPath is null && !_wingetDiscoveryDone)
+        {
+            foreach (var candidate in DiscoverWingetCandidatesFast())
+            {
+                if (!ProbeWinget(candidate)) continue;
+                _wingetPath = candidate;
+                _wingetDiscoveryDone = true;
+                ApplyLog.Write("检测到 winget：" + candidate);
+                break;
+            }
+        }
         if (IsWingetAvailableCached())
         {
             var version = CachedWingetVersion();

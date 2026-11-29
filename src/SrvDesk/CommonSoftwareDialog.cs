@@ -450,12 +450,15 @@ internal sealed class CommonSoftwareDialog : Form
             return;
         }
         _buildingList = true;
-        Enabled = false;
-        _wingetHint.Text = AppLang.L("正在加载软件列表…", "Loading software list…");
-        _listHost.SuspendLayout();
         var batch = System.Diagnostics.Stopwatch.StartNew();
         try
         {
+            // 先让原生下拉框提交选择，再进入加载态。
+            await Task.Delay(1);
+            if (IsDisposed) return;
+            Enabled = false;
+            _wingetHint.Text = AppLang.L("正在加载软件列表…", "Loading software list…");
+            _listHost.SuspendLayout();
             _listHost.AutoScroll = false;
             _listHost.AutoScrollMinSize = Size.Empty;
             _listHost.AutoScrollPosition = Point.Empty;
@@ -465,7 +468,7 @@ internal sealed class CommonSoftwareDialog : Form
                 _listHost.Controls[0].Dispose();
                 if (batch.ElapsedMilliseconds >= 30)
                 {
-                    await Task.Yield();
+                    await Task.Delay(1);
                     if (IsDisposed) return;
                     batch.Restart();
                 }
@@ -479,7 +482,7 @@ internal sealed class CommonSoftwareDialog : Form
             var rowH = CommonSoftwareRow.PreferredHeight;
             var y = 0;
             var alt = false;
-            var w = Math.Max(680, Math.Max(0, _listHost.ClientSize.Width - SystemInformation.VerticalScrollBarWidth));
+            var w = Math.Max(680, _listHost.ClientSize.Width - SystemInformation.VerticalScrollBarWidth - 4);
             foreach (var item in items)
             {
                 var row = new CommonSoftwareRow(item, rowH, alt ? AppTheme.RowAlt : AppTheme.SurfaceCard, OnInstall, OnUninstall);
@@ -492,7 +495,7 @@ internal sealed class CommonSoftwareDialog : Form
                 alt = !alt;
                 if (batch.ElapsedMilliseconds >= 30)
                 {
-                    await Task.Yield();
+                    await Task.Delay(1);
                     if (IsDisposed) return;
                     batch.Restart();
                 }
@@ -515,6 +518,11 @@ internal sealed class CommonSoftwareDialog : Form
             {
                 _listHost.ResumeLayout(true);
                 Enabled = true;
+                OnListHostResize(null, EventArgs.Empty);
+                if (_wingetHint.Text == AppLang.L("正在加载软件列表…", "Loading software list…"))
+                    _wingetHint.Text = CommonSoftwareHelper.IsWingetAvailableCached()
+                        ? "已检测到 winget · 可静默安装"
+                        : "未检测到 winget：有 winget 的项走商店源，其余仍可从官网下载安装。";
                 if (_rebuildPending)
                 {
                     _rebuildPending = false;
@@ -526,7 +534,9 @@ internal sealed class CommonSoftwareDialog : Form
 
     private void OnListHostResize(object? sender, EventArgs e)
     {
-        var w = Math.Max(680, _listHost.ClientSize.Width - 4);
+        if (_buildingList) return;
+        var w = Math.Max(680, _listHost.ClientSize.Width - 4 -
+            (_listHost.VerticalScroll.Visible ? 0 : SystemInformation.VerticalScrollBarWidth));
         foreach (Control c in _listHost.Controls)
             c.Width = w;
     }
@@ -574,7 +584,7 @@ internal sealed class CommonSoftwareDialog : Form
     /// <param name="forceRefresh">安装/卸载后强制重扫；首次打开可复用已有缓存。</param>
     private void ReloadStatusesAsync(bool forceRefresh = true)
     {
-        if (_rows.Count == 0) BuildList();
+        if (_rows.Count == 0 && !_buildingList) BuildList();
         SetRowsPendingStatus();
         _wingetHint.Text = "正在检测软件状态…";
         var gen = ++_statusLoadGen;
@@ -639,7 +649,7 @@ internal sealed class CommonSoftwareDialog : Form
 
         if (_categoryMenu.SelectedIndex < 0) _categoryMenu.SelectedIndex = 0;
         // 状态筛选依赖缓存：检测完成后按筛选重建，避免仍停在「全部」快照
-        if (_installFilterKind != InstallFilterKind.All || _rows.Count == 0)
+        if (_installFilterKind != InstallFilterKind.All || (_rows.Count == 0 && !_buildingList))
             BuildList();
         var gen = _statusLoadGen;
         var batch = System.Diagnostics.Stopwatch.StartNew();
@@ -649,7 +659,7 @@ internal sealed class CommonSoftwareDialog : Form
             if (!row.IsDisposed) row.RefreshStatus();
             if (batch.ElapsedMilliseconds >= 30)
             {
-                await Task.Yield();
+                await Task.Delay(1);
                 batch.Restart();
             }
         }
