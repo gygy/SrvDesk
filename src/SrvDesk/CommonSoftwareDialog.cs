@@ -453,10 +453,14 @@ internal sealed class CommonSoftwareDialog : Form
         var batch = System.Diagnostics.Stopwatch.StartNew();
         try
         {
-            // 先让原生下拉框提交选择，再进入加载态。
             await Task.Delay(1);
             if (IsDisposed) return;
-            Enabled = false;
+            _listHost.Enabled = false;
+            foreach (var control in _actionButtons) control.Enabled = false;
+            if (MainMenuStrip is not null) MainMenuStrip.Enabled = false;
+            if (_wingetHint.Parent is not null)
+                foreach (Control control in _wingetHint.Parent.Controls)
+                    if (control is Button) control.Enabled = false;
             _wingetHint.Text = AppLang.L("正在加载软件列表…", "Loading software list…");
             _listHost.SuspendLayout();
             _listHost.AutoScroll = false;
@@ -469,7 +473,7 @@ internal sealed class CommonSoftwareDialog : Form
                 if (batch.ElapsedMilliseconds >= 30)
                 {
                     await Task.Delay(1);
-                    if (IsDisposed) return;
+                    if (IsDisposed || _rebuildPending) return;
                     batch.Restart();
                 }
             }
@@ -496,7 +500,7 @@ internal sealed class CommonSoftwareDialog : Form
                 if (batch.ElapsedMilliseconds >= 30)
                 {
                     await Task.Delay(1);
-                    if (IsDisposed) return;
+                    if (IsDisposed || _rebuildPending) return;
                     batch.Restart();
                 }
             }
@@ -517,16 +521,24 @@ internal sealed class CommonSoftwareDialog : Form
             if (!IsDisposed)
             {
                 _listHost.ResumeLayout(true);
-                Enabled = true;
-                OnListHostResize(null, EventArgs.Empty);
-                if (_wingetHint.Text == AppLang.L("正在加载软件列表…", "Loading software list…"))
-                    _wingetHint.Text = CommonSoftwareHelper.IsWingetAvailableCached()
-                        ? "已检测到 winget · 可静默安装"
-                        : "未检测到 winget：有 winget 的项走商店源，其余仍可从官网下载安装。";
                 if (_rebuildPending)
                 {
                     _rebuildPending = false;
                     BuildList();
+                }
+                else
+                {
+                    _listHost.Enabled = true;
+                    foreach (var control in _actionButtons) control.Enabled = !_installBusy;
+                    if (MainMenuStrip is not null) MainMenuStrip.Enabled = !_installBusy;
+                    if (_wingetHint.Parent is not null)
+                        foreach (Control control in _wingetHint.Parent.Controls)
+                            if (control is Button) control.Enabled = !_installBusy;
+                    OnListHostResize(null, EventArgs.Empty);
+                    if (_wingetHint.Text == AppLang.L("正在加载软件列表…", "Loading software list…"))
+                        _wingetHint.Text = CommonSoftwareHelper.IsWingetAvailableCached()
+                            ? "已检测到 winget · 可静默安装"
+                            : "未检测到 winget：有 winget 的项走商店源，其余仍可从官网下载安装。";
                 }
             }
         }
