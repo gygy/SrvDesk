@@ -159,24 +159,39 @@ internal sealed class DefaultInstallPathDialog : Form
         _current64.Text = snap.ProgramFiles;
         _current86.Text = snap.ProgramFilesX86;
 
-        var drives = DefaultInstallPathHelper.ListCandidateDrives();
+        var drives = DefaultInstallPathHelper.ListFixedDrives();
         _drive.Items.Clear();
         foreach (var d in drives)
         {
             string free;
             try { free = FormatBytes(d.AvailableFreeSpace); }
             catch { free = "—"; }
-            _drive.Items.Add(new DriveItem(
-                d.RootDirectory.FullName,
-                $"{d.Name.TrimEnd('\\')}  ({free} {AppLang.L("可用", "free")})"));
+            var root = d.RootDirectory.FullName;
+            var tag = DefaultInstallPathHelper.IsSystemDrive(root)
+                ? AppLang.L("系统盘 / 默认", "system / default")
+                : AppLang.L("可用", "free");
+            _drive.Items.Add(new DriveItem(root, $"{d.Name.TrimEnd('\\')}  ({free} {tag})"));
         }
 
         _apply.Enabled = _drive.Items.Count > 0;
         if (_drive.Items.Count > 0)
-            _drive.SelectedIndex = 0;
+        {
+            var idx = 0;
+            var currentRoot = Path.GetPathRoot(snap.ProgramFiles);
+            for (var i = 0; i < _drive.Items.Count; i++)
+            {
+                if (_drive.Items[i] is DriveItem it &&
+                    string.Equals(it.Root, currentRoot, StringComparison.OrdinalIgnoreCase))
+                {
+                    idx = i;
+                    break;
+                }
+            }
+            _drive.SelectedIndex = idx;
+        }
         else
         {
-            _preview64.Text = AppLang.L("没有可用的非系统本地磁盘", "No non-system fixed drives available");
+            _preview64.Text = AppLang.L("没有可用的本地磁盘", "No fixed drives available");
             _preview86.Text = "";
         }
 

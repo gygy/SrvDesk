@@ -79,6 +79,10 @@ internal static class MenuIcons
         [FileCand(Sys("appwiz.cpl")), FileCand(Sys("msiexec.exe"))],
         DrawBox);
 
+    public static Image UserFolders => Get("userfolders",
+        [FileCand(Sys("shell32.dll")), FileCand(Sys("explorer.exe"))],
+        DrawBox);
+
     public static Image Cleanup => Get("cleanup",
         [FileCand(Sys("cleanmgr.exe"))],
         DrawTrash);

@@ -19,6 +19,7 @@ internal sealed class AppMenuStrip : MenuStrip
     public ToolStripMenuItem ToolFlushDns { get; }
     public ToolStripMenuItem ToolCommonSoftware { get; }
     public ToolStripMenuItem ToolDefaultInstallPath { get; }
+    public ToolStripMenuItem ToolUserFolders { get; }
     public ToolStripMenuItem ToolCleanup { get; }
     public ToolStripMenuItem ToolSystemRepair { get; }
     public ToolStripMenuItem ToolShutdownTimer { get; }
@@ -86,6 +87,9 @@ internal sealed class AppMenuStrip : MenuStrip
         ToolDefaultInstallPath = Item(
             AppLang.L("默认安装路径...", "Default install path..."),
             MenuIcons.DefaultInstallPath);
+        ToolUserFolders = Item(
+            AppLang.L("用户文件夹位置...", "User folder locations..."),
+            MenuIcons.UserFolders);
         ToolCleanup = Item(AppLang.L("垃圾清理...", "Junk cleanup..."), MenuIcons.Cleanup);
         ToolSystemRepair = Item(AppLang.L("系统修复...", "System repair..."), MenuIcons.Advanced);
         ToolShutdownTimer = Item(AppLang.L("定时关机...", "Shutdown timer..."), MenuIcons.ShutdownTimer);
@@ -112,7 +116,7 @@ internal sealed class AppMenuStrip : MenuStrip
 
         tools.DropDownItems.AddRange([
             ToolMyPlans, ToolOptimizeAdvisor, ToolOptHistory,
-            ToolCommonSoftware, ToolDefaultInstallPath, ToolCleanup,
+            ToolCommonSoftware, ToolDefaultInstallPath, ToolUserFolders, ToolCleanup,
             ToolAddRemoveRoles, ToolWindowsFeatures, ToolSecurityCenter, ToolEdgeManage,
             ToolHosts,
             new ToolStripSeparator(),

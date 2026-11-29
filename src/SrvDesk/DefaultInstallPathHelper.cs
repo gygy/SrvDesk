@@ -66,9 +66,15 @@ internal static class DefaultInstallPathHelper
         };
     }
 
-    public static IReadOnlyList<DriveInfo> ListCandidateDrives()
+    public static bool IsSystemDrive(string driveRoot)
     {
-        var systemRoot = SystemDriveRoot;
+        var root = Path.GetPathRoot(driveRoot) ?? "";
+        return PathsEqual(root, SystemDriveRoot);
+    }
+
+    /// <summary>已就绪的本地固定盘（含系统盘）。</summary>
+    public static IReadOnlyList<DriveInfo> ListFixedDrives()
+    {
         var list = new List<DriveInfo>();
         foreach (var d in DriveInfo.GetDrives())
         {
@@ -76,8 +82,6 @@ internal static class DefaultInstallPathHelper
             {
                 if (!d.IsReady) continue;
                 if (d.DriveType != DriveType.Fixed) continue;
-                var root = d.RootDirectory.FullName;
-                if (PathsEqual(root, systemRoot)) continue;
                 list.Add(d);
             }
             catch
@@ -89,6 +93,9 @@ internal static class DefaultInstallPathHelper
         list.Sort((a, b) => string.Compare(a.Name, b.Name, StringComparison.OrdinalIgnoreCase));
         return list;
     }
+
+    public static IReadOnlyList<DriveInfo> ListCandidateDrives() =>
+        ListFixedDrives().Where(d => !IsSystemDrive(d.RootDirectory.FullName)).ToList();
 
     public static Snapshot BuildForDrive(string driveRoot)
     {

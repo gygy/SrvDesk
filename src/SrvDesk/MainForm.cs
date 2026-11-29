@@ -732,6 +732,11 @@ internal sealed class MainForm : Form
             using var d = new DefaultInstallPathDialog();
             d.ShowDialog(this);
         };
+        _appMenu.ToolUserFolders.Click += (_, _) =>
+        {
+            using var d = new UserFoldersLocationDialog();
+            d.ShowDialog(this);
+        };
         _appMenu.ToolCleanup.Click += (_, _) => { using var d = new CleanupDialog(); d.ShowDialog(this); };
         _appMenu.ToolSystemRepair.Click += (_, _) => { using var d = new SystemRepairDialog(); d.ShowDialog(this); };
         _appMenu.ToolShutdownTimer.Click += (_, _) => ShutdownTimerDialog.ShowOrActivate(this);

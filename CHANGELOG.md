@@ -4,6 +4,13 @@ All notable changes to SrvDesk are documented here.
 
 ## [Unreleased]
 
+## [1.0.187] - 2026-11-29
+
+### Added
+
+- Tools: User folder locations — pick a drive letter for Documents / Pictures / Downloads, or restore profile defaults
+- Tools: Default install path lists every fixed drive (including C:) so the Windows installer default can be changed off C:
+
 ## [1.0.186] - 2026-11-15
 
 ### Changed
