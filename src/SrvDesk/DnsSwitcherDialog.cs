@@ -165,6 +165,8 @@ internal sealed class DnsSwitcherDialog : Form, IEmbeddedSettingsPage
 
     private bool _userCheckedAdapters;
     private bool _warmLoadSkip;
+    private bool _loading;
+    private bool _reloadPending;
 
     public bool ConsumeWarmLoadSkip()
     {
@@ -182,45 +184,67 @@ internal sealed class DnsSwitcherDialog : Form, IEmbeddedSettingsPage
         _warmLoadSkip = true;
     }
 
-    private void RefreshAdapters(bool preserveChecks = false)
+    private async void RefreshAdapters(bool preserveChecks = false)
     {
-        var keep = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        if (preserveChecks)
+        if (_loading)
         {
-            for (var i = 0; i < _adapters.Items.Count; i++)
-            {
-                if (!_adapters.GetItemChecked(i)) continue;
-                if (_adapters.Items[i] is DnsAdapterInfo a && a.SettingId.Length > 0)
-                    keep.Add(a.SettingId);
-            }
+            _reloadPending = true;
+            return;
         }
-
-        _adapters.BeginUpdate();
-        _adapters.Items.Clear();
+        _loading = true;
+        _hint.Text = "正在读取网卡…";
         try
         {
-            foreach (var a in DnsAdapterHelper.ListIpEnabledAdapters())
+            var adapters = await Task.Run(DnsAdapterHelper.ListIpEnabledAdapters);
+            if (IsDisposed) return;
+            preserveChecks |= _userCheckedAdapters;
+            var keep = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            if (preserveChecks)
             {
-                var i = _adapters.Items.Add(a);
-                var check = preserveChecks && a.SettingId.Length > 0
-                    ? keep.Contains(a.SettingId)
-                    : a.IsUp && a.IpEnabled && !a.LikelyVirtual;
-                _adapters.SetItemChecked(i, check);
+                for (var i = 0; i < _adapters.Items.Count; i++)
+                {
+                    if (!_adapters.GetItemChecked(i)) continue;
+                    if (_adapters.Items[i] is DnsAdapterInfo a && a.SettingId.Length > 0)
+                        keep.Add(a.SettingId);
+                }
             }
-            if (_adapters.Items.Count == 0)
-                _hint.Text = "未找到已启用 IP 的网卡。";
-            else if (preserveChecks)
-                _hint.Text = $"共 {_adapters.Items.Count} 块网卡（已保留你的勾选）。";
-            else
-                _hint.Text = $"共 {_adapters.Items.Count} 块网卡。默认勾选已连接的物理网卡；可改选后点「应用到勾选网卡」。";
+
+            _adapters.BeginUpdate();
+            try
+            {
+                _adapters.Items.Clear();
+                foreach (var a in adapters)
+                {
+                    var i = _adapters.Items.Add(a);
+                    var check = preserveChecks && a.SettingId.Length > 0
+                        ? keep.Contains(a.SettingId)
+                        : a.IsUp && a.IpEnabled && !a.LikelyVirtual;
+                    _adapters.SetItemChecked(i, check);
+                }
+                if (_adapters.Items.Count == 0)
+                    _hint.Text = "未找到已启用 IP 的网卡。";
+                else if (preserveChecks)
+                    _hint.Text = $"共 {_adapters.Items.Count} 块网卡（已保留你的勾选）。";
+                else
+                    _hint.Text = $"共 {_adapters.Items.Count} 块网卡。默认勾选已连接的物理网卡；可改选后点「应用到勾选网卡」。";
+            }
+            finally
+            {
+                _adapters.EndUpdate();
+            }
         }
         catch (Exception ex)
         {
-            _hint.Text = "读取网卡失败：" + ex.Message;
+            if (!IsDisposed) _hint.Text = "读取网卡失败：" + ex.Message;
         }
         finally
         {
-            _adapters.EndUpdate();
+            _loading = false;
+            if (_reloadPending && !IsDisposed)
+            {
+                _reloadPending = false;
+                RefreshAdapters(preserveChecks: true);
+            }
         }
     }
 

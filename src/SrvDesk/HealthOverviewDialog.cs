@@ -7,6 +7,8 @@ internal sealed class HealthOverviewDialog : Form
     private readonly Label _summary = new();
     private readonly List<FindingRowChrome> _rows = [];
     private readonly List<GroupChrome> _groups = [];
+    private bool _loading;
+    private readonly System.Threading.CancellationTokenSource _lifetime = new();
     /// <summary>本会话已设为推荐/已处理的项，避免刷新时又跳回来。</summary>
     private readonly HashSet<string> _sessionResolved = new(StringComparer.Ordinal);
     private readonly BufferedPanel _scroll = new(composited: false)
@@ -79,6 +81,8 @@ internal sealed class HealthOverviewDialog : Form
         Controls.Add(body);
 
         Load += (_, _) => Reload(refreshFromSystem: true);
+        FormClosed += (_, _) => _lifetime.Cancel();
+        Disposed += (_, _) => _lifetime.Dispose();
         Resize += (_, _) => LayoutGroups();
     }
 
@@ -120,40 +124,60 @@ internal sealed class HealthOverviewDialog : Form
 
     private MainForm? Main => _main ?? Owner as MainForm;
 
-    private void Reload(bool refreshFromSystem)
+    private async void Reload(bool refreshFromSystem)
     {
-        var main = Main;
-        IReadOnlyList<TabOptimizeGroup> groups = Array.Empty<TabOptimizeGroup>();
-        if (main is not null)
-            groups = main.CollectTabOptimizeFindings(refreshFromSystem);
-
-        groups = ApplySessionFilter(groups);
-
-        var total = groups.Sum(g => g.Findings.Count);
-        _summary.Text = total == 0
-            ? AppLang.L("未发现需优化项（已达推荐值）", "Nothing to optimize — matches recommendations")
-            : AppLang.Lf("待优化 {0} 项", "{0} items to optimize", total);
-
-        _rows.Clear();
-        _groups.Clear();
-        _scroll.SuspendLayout();
-        // 重建前列复位滚动，否则旧 AutoScrollPosition 会把新内容顶出一大块空白
-        try { _scroll.AutoScrollPosition = Point.Empty; }
-        catch { /* ignore */ }
-        _scroll.AutoScrollMinSize = Size.Empty;
-        _scroll.Controls.Clear();
-        var y = 0;
-        var width = Math.Max(200, _scroll.ClientSize.Width - SystemInformation.VerticalScrollBarWidth - 4);
-        foreach (var g in groups)
+        if (_loading) return;
+        _loading = true;
+        _summary.Text = AppLang.L("正在读取诊断…", "Reading diagnostics…");
+        foreach (Control control in Controls) control.Enabled = false;
+        try
         {
-            var panel = BuildCollapsibleGroup(g, width);
-            panel.Location = new Point(0, y);
-            _scroll.Controls.Add(panel);
-            y += panel.Height + UiScale.S(8);
+            var main = Main;
+            IReadOnlyList<TabOptimizeGroup> groups = Array.Empty<TabOptimizeGroup>();
+            if (main is not null)
+                groups = await main.CollectTabOptimizeFindings(refreshFromSystem, _lifetime.Token);
+            if (IsDisposed) return;
+
+            groups = ApplySessionFilter(groups);
+
+            var total = groups.Sum(g => g.Findings.Count);
+            _summary.Text = total == 0
+                ? AppLang.L("未发现需优化项（已达推荐值）", "Nothing to optimize — matches recommendations")
+                : AppLang.Lf("待优化 {0} 项", "{0} items to optimize", total);
+
+            _rows.Clear();
+            _groups.Clear();
+            _scroll.SuspendLayout();
+            // 重建前列复位滚动，否则旧 AutoScrollPosition 会把新内容顶出一大块空白
+            try { _scroll.AutoScrollPosition = Point.Empty; }
+            catch { /* ignore */ }
+            _scroll.AutoScrollMinSize = Size.Empty;
+            while (_scroll.Controls.Count > 0)
+                _scroll.Controls[0].Dispose();
+            var y = 0;
+            var width = Math.Max(200, _scroll.ClientSize.Width - SystemInformation.VerticalScrollBarWidth - 4);
+            foreach (var g in groups)
+            {
+                var panel = BuildCollapsibleGroup(g, width);
+                panel.Location = new Point(0, y);
+                _scroll.Controls.Add(panel);
+                y += panel.Height + UiScale.S(8);
+            }
+            _scroll.ResumeLayout(true);
+            LayoutGroups();
+            ResetScrollTop();
         }
-        _scroll.ResumeLayout(true);
-        LayoutGroups();
-        ResetScrollTop();
+        catch (Exception ex)
+        {
+            if (!IsDisposed)
+                _summary.Text = AppLang.L("读取诊断失败：", "Failed to read diagnostics: ") + ex.Message;
+        }
+        finally
+        {
+            _loading = false;
+            if (!IsDisposed)
+                foreach (Control control in Controls) control.Enabled = true;
+        }
     }
 
     private void ResetScrollTop()

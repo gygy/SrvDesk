@@ -7,6 +7,7 @@ internal sealed class SystemInfoDialog : Form
     private readonly ListView _list = new();
     private readonly Label _summary = new();
     private List<SystemInfoRow> _rows = [];
+    private bool _loading;
 
     public SystemInfoDialog()
     {
@@ -80,44 +81,55 @@ internal sealed class SystemInfoDialog : Form
         Load += (_, _) => LoadInfo();
     }
 
-    private void LoadInfo()
+    private async void LoadInfo()
     {
-        _list.BeginUpdate();
-        _list.Items.Clear();
-        _list.Groups.Clear();
+        if (_loading) return;
+        _loading = true;
+        _summary.Text = "正在读取系统信息…";
         try
         {
             Cursor = Cursors.WaitCursor;
-            _rows = SystemInfoSnapshot.Collect();
-            var groups = new Dictionary<string, ListViewGroup>(StringComparer.Ordinal);
-            foreach (var r in _rows)
+            var rows = await Task.Run(SystemInfoSnapshot.Collect);
+            if (IsDisposed) return;
+            _rows = rows;
+            _list.BeginUpdate();
+            try
             {
-                if (!groups.TryGetValue(r.Group, out var grp))
+                _list.Items.Clear();
+                _list.Groups.Clear();
+                var groups = new Dictionary<string, ListViewGroup>(StringComparer.Ordinal);
+                foreach (var r in _rows)
                 {
-                    grp = new ListViewGroup(r.Group, r.Group);
-                    groups[r.Group] = grp;
-                    _list.Groups.Add(grp);
+                    if (!groups.TryGetValue(r.Group, out var grp))
+                    {
+                        grp = new ListViewGroup(r.Group, r.Group);
+                        groups[r.Group] = grp;
+                        _list.Groups.Add(grp);
+                    }
+                    var item = new ListViewItem(r.Name) { Group = grp };
+                    item.SubItems.Add(r.Value);
+                    _list.Items.Add(item);
                 }
-                var item = new ListViewItem(r.Name) { Group = grp };
-                item.SubItems.Add(r.Value);
-                _list.Items.Add(item);
+                _summary.Text = $"共 {_rows.Count} 项，分 {groups.Count} 组。";
             }
-            _summary.Text = $"共 {_rows.Count} 项，分 {groups.Count} 组。";
+            finally { _list.EndUpdate(); }
         }
         catch (Exception ex)
         {
+            if (IsDisposed) return;
             MessageBox.Show(this, ex.Message, "读取系统信息失败", MessageBoxButtons.OK, MessageBoxIcon.Error);
             _summary.Text = "读取失败。";
         }
         finally
         {
-            Cursor = Cursors.Default;
-            _list.EndUpdate();
+            _loading = false;
+            if (!IsDisposed) Cursor = Cursors.Default;
         }
     }
 
     private void CopyAll()
     {
+        if (_loading) return;
         Clipboard.SetText(SystemInfoSnapshot.ToText(_rows));
         MessageBox.Show(this, "已复制到剪贴板。", "系统信息", MessageBoxButtons.OK, MessageBoxIcon.Information);
     }

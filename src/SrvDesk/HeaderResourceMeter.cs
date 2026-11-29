@@ -24,6 +24,8 @@ internal sealed class HeaderResourceMeter : Panel
     private readonly string _systemDrive;
     private ToolTip? _toolTip;
     private bool _disposed;
+    private bool _refreshing;
+    private bool _cpuInitialized;
     private string _ipText = "…";
     private string _ipTip = "";
     private int _ipRefreshCountdown;
@@ -41,8 +43,6 @@ internal sealed class HeaderResourceMeter : Panel
         _timer.Tick += (_, _) => RefreshValues();
         HandleCreated += (_, _) =>
         {
-            TryCreateCpuCounter();
-            RefreshIp(force: true);
             RefreshValues();
             _timer.Start();
         };
@@ -81,55 +81,82 @@ internal sealed class HeaderResourceMeter : Panel
         }
     }
 
-    private void RefreshValues()
+    private async void RefreshValues()
     {
-        if (_disposed || !IsHandleCreated) return;
-
-        if (--_ipRefreshCountdown <= 0)
-            RefreshIp(force: false);
-
-        float cpu = 0;
-        if (_cpu is not null)
+        if (_disposed || !IsHandleCreated || _refreshing || !Visible ||
+            FindForm()?.WindowState == FormWindowState.Minimized) return;
+        _refreshing = true;
+        try
         {
-            try
+            var sample = await Task.Run(() =>
             {
-                var v = _cpu.NextValue();
-                if (!_cpuPrimed)
+                if (!_cpuInitialized)
                 {
-                    _cpuPrimed = true;
-                    v = 0;
+                    _cpuInitialized = true;
+                    TryCreateCpuCounter();
                 }
-                cpu = Math.Max(0, Math.Min(100, v));
-            }
-            catch
+
+                if (--_ipRefreshCountdown <= 0)
+                    RefreshIp(force: false);
+
+                float cpu = 0;
+                if (_cpu is not null)
+                {
+                    try
+                    {
+                        var v = _cpu.NextValue();
+                        if (!_cpuPrimed)
+                        {
+                            _cpuPrimed = true;
+                            v = 0;
+                        }
+                        cpu = Math.Max(0, Math.Min(100, v));
+                    }
+                    catch
+                    {
+                        cpu = 0;
+                    }
+                }
+
+                GetMemory(out var memLoad, out var usedGb, out var totalGb, out var freeGbMem);
+                GetDisk(out var diskLoad, out var freeGb, out var diskTotalGb);
+
+                var cpuUse = (int)Math.Round(Math.Max(0, Math.Min(100, cpu)));
+                var cpuFree = Math.Max(0, Math.Min(100, 100 - cpu));
+                var memFreePct = totalGb > 0
+                    ? Math.Max(0, Math.Min(100, (int)Math.Round(freeGbMem * 100 / totalGb)))
+                    : Math.Max(0, 100 - (int)memLoad);
+
+                // 短行：CPU 用占用%；内存/盘用剩余。悬停看完整信息。
+                var line =
+                    $"{_ipText}  CPU {cpuUse}%  内存剩{freeGbMem:0.0}G  {_systemDrive}剩{freeGb:0.#}G";
+                var tip =
+                    (_ipTip.Length > 0 ? _ipTip + "\r\n" : "") +
+                    $"CPU：占用 {cpu:0.0}% · 空闲 {cpuFree:0.0}%\r\n" +
+                    $"内存：剩余 {freeGbMem:0.00} GB（{memFreePct}%）· 已用 {usedGb:0.00} GB / 共 {totalGb:0.00} GB\r\n" +
+                    $"系统盘 {_systemDrive}：剩余 {freeGb:0.00} GB / 共 {diskTotalGb:0.00} GB（已用 {diskLoad:0}%）";
+                return (Line: line, Tip: tip);
+            });
+            if (_disposed || !IsHandleCreated) return;
+            _text.Text = sample.Line;
+            FitWidthToText(sample.Line);
+            _toolTip ??= new ToolTip { ShowAlways = true, AutoPopDelay = 8000 };
+            _toolTip.SetToolTip(this, sample.Tip);
+            _toolTip.SetToolTip(_text, sample.Tip);
+        }
+        catch
+        {
+            if (!_disposed) _text.Text = "—";
+        }
+        finally
+        {
+            _refreshing = false;
+            if (_disposed)
             {
-                cpu = 0;
+                try { _cpu?.Dispose(); } catch { /* ignore */ }
+                _cpu = null;
             }
         }
-
-        GetMemory(out var memLoad, out var usedGb, out var totalGb, out var freeGbMem);
-        GetDisk(out var diskLoad, out var freeGb, out var diskTotalGb);
-
-        var cpuUse = (int)Math.Round(Math.Max(0, Math.Min(100, cpu)));
-        var cpuFree = Math.Max(0, Math.Min(100, 100 - cpu));
-        var memFreePct = totalGb > 0
-            ? Math.Max(0, Math.Min(100, (int)Math.Round(freeGbMem * 100 / totalGb)))
-            : Math.Max(0, 100 - (int)memLoad);
-
-        // 短行：CPU 用占用%；内存/盘用剩余。悬停看完整信息。
-        var line =
-            $"{_ipText}  CPU {cpuUse}%  内存剩{freeGbMem:0.0}G  {_systemDrive}剩{freeGb:0.#}G";
-        _text.Text = line;
-        FitWidthToText(line);
-
-        var tip =
-            (_ipTip.Length > 0 ? _ipTip + "\r\n" : "") +
-            $"CPU：占用 {cpu:0.0}% · 空闲 {cpuFree:0.0}%\r\n" +
-            $"内存：剩余 {freeGbMem:0.00} GB（{memFreePct}%）· 已用 {usedGb:0.00} GB / 共 {totalGb:0.00} GB\r\n" +
-            $"系统盘 {_systemDrive}：剩余 {freeGb:0.00} GB / 共 {diskTotalGb:0.00} GB（已用 {diskLoad:0}%）";
-        _toolTip ??= new ToolTip { ShowAlways = true, AutoPopDelay = 8000 };
-        _toolTip.SetToolTip(this, tip);
-        _toolTip.SetToolTip(_text, tip);
     }
 
     private void FitWidthToText(string line)
@@ -279,8 +306,11 @@ internal sealed class HeaderResourceMeter : Panel
         _timer.Stop();
         _timer.Dispose();
         _toolTip?.Dispose();
-        try { _cpu?.Dispose(); } catch { /* ignore */ }
-        _cpu = null;
+        if (!_refreshing)
+        {
+            try { _cpu?.Dispose(); } catch { /* ignore */ }
+            _cpu = null;
+        }
     }
 
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Auto)]

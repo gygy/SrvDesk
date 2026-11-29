@@ -120,16 +120,39 @@ internal sealed class UserPlanDialog : Form, IEmbeddedSettingsPage
     public bool SupportsApplyToSystem => true;
     public bool ConsumeWarmLoadSkip() => false;
 
-    public void ApplyToSystem() => RunApply(restore: false);
-
-    public void RefreshFromSystem()
+    public void ApplyToSystem()
     {
-        try { _system = Optimizer.Read(fullScan: false); }
-        catch { _system = null; }
+        if (!_loading) RunApply(restore: false);
+    }
 
-        _index = UserPlanStore.LoadIndex();
-        ReloadPlanList(selectId: _index.LastPlanId);
-        _main.RefreshFavoriteStars();
+    private bool _loading;
+
+    public async void RefreshFromSystem()
+    {
+        if (_loading) return;
+        _loading = true;
+        Enabled = false;
+        UseWaitCursor = true;
+        try
+        {
+            Optimizer.State? system;
+            try { system = await Task.Run(() => Optimizer.Read(fullScan: false)); }
+            catch { system = null; }
+            if (IsDisposed) return;
+            _system = system;
+            _index = UserPlanStore.LoadIndex();
+            ReloadPlanList(selectId: _index.LastPlanId);
+            _main.RefreshFavoriteStars();
+        }
+        finally
+        {
+            _loading = false;
+            if (!IsDisposed)
+            {
+                Enabled = true;
+                UseWaitCursor = false;
+            }
+        }
     }
 
     private Panel BuildTopBar()

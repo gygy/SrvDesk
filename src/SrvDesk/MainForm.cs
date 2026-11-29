@@ -614,7 +614,6 @@ internal sealed class MainForm : Form
         Shown += (_, _) =>
         {
             TryShowFirstRunNotice();
-            BeginInvoke(new Action(NotifyUserPlanDriftIfNeeded));
         };
         FormClosed += (_, _) =>
         {
@@ -1172,7 +1171,7 @@ internal sealed class MainForm : Form
             : $"{AppBrand.ProductName} v{AppBrand.VersionText}  ·  {os}";
     }
 
-    private void InitializeRuntime()
+    private async void InitializeRuntime()
     {
         ApplyWindowTitle();
         _defaultStatusText = "";
@@ -1204,8 +1203,6 @@ internal sealed class MainForm : Form
         ApplyLog.Write(AppLang.L("启动 ", "Start ") + _systemFacts.Summary);
         try
         {
-            if (!ServerProfile.Load().ProfileConfigured)
-                ServerRoleDetector.MergeDetectedIntoProfile(overwriteUser: false);
             HealthInspectionService.StartIfEnabled(this);
         }
         catch { /* ignore */ }
@@ -1215,18 +1212,53 @@ internal sealed class MainForm : Form
         Cursor = Cursors.Default;
         // 后台预热常用软件状态，点击打开时尽量秒开
         CommonSoftwareHelper.WarmUpInBackground();
-        System.Threading.Tasks.Task.Run(() =>
+        _ = System.Threading.Tasks.Task.Run(() =>
         {
             try { CommonSoftwareHelper.PrefetchStatuses(CommonSoftwareCatalog.All); }
             catch { /* ignore */ }
         });
-        // 「设置操作」必须等于本机当前值：首帧同步读注册表/服务，再绑到开关/下拉。
-        // 完整扫描（DISM 等慢项）仍后台补，且仅在用户未改开关时写回。
-        BindFromSystem(fullScan: false);
-        if (_status.Text.IndexOf(AppLang.L("正在加载", "Loading"), StringComparison.Ordinal) >= 0)
+        // 首次采集完成前禁止修改，避免默认值或旧结果覆盖用户操作。
+        _workArea.Enabled = false;
+        _commandBar.Enabled = false;
+        _appMenu.Enabled = false;
+        _apply.Enabled = false;
+        _restore.Enabled = false;
+        _status.Text = AppLang.L("正在读取系统状态…", "Reading system state…");
+        try
+        {
+            var state = await Task.Run(() =>
+            {
+                if (!ServerProfile.Load().ProfileConfigured)
+                    ServerRoleDetector.MergeDetectedIntoProfile(overwriteUser: false);
+                return Optimizer.Read(fullScan: false);
+            });
+            if (IsDisposed) return;
+            Bind(state, updateCurrentValues: true);
+            _uiDirty = false;
+            RefreshFavoriteStars();
+        }
+        catch (Exception ex)
+        {
+            if (IsDisposed) return;
+            _status.Text = AppLang.L("读取当前配置失败：", "Failed to read settings: ") + ex.Message;
+        }
+        finally
+        {
+            if (!IsDisposed)
+            {
+                _workArea.Enabled = true;
+                _commandBar.Enabled = true;
+                _appMenu.Enabled = true;
+                UpdateBottomActionEnablement();
+            }
+        }
+        if (IsDisposed) return;
+        if (_status.Text == AppLang.L("正在读取系统状态…", "Reading system state…") ||
+            _status.Text.IndexOf(AppLang.L("正在加载", "Loading"), StringComparison.Ordinal) >= 0)
             _status.Text = _defaultStatusText;
         BeginInvoke(new Action(StartWarmupInstantPages));
         BeginInvoke(new Action(() => LoadState(fullScan: true, forceUi: false)));
+        BeginInvoke(new Action(NotifyUserPlanDriftIfNeeded));
     }
 
     /// <summary>空闲时分帧预创建即时页，并预热 MMAgent，减轻首次点左侧菜单的卡顿。</summary>
@@ -2249,9 +2281,8 @@ internal sealed class MainForm : Form
             if (!UserPlanStore.HasAnyItems()) return;
             var plan = UserPlanStore.GetOrCreateDefaultPlan();
             if (plan.Items.Count == 0) return;
-            Optimizer.State sys;
-            try { sys = Optimizer.Read(fullScan: false); }
-            catch { return; }
+            var sys = _baselineState;
+            if (sys is null) return;
             var drift = UserPlanStore.CountDrift(plan, sys);
             if (drift <= 0) return;
             _status.Text = AppLang.Lf("有 {0} 项与方案不一致", "{0} item(s) differ from the plan", drift);
@@ -2261,14 +2292,12 @@ internal sealed class MainForm : Form
 
     internal void RefreshFavoriteStars()
     {
+        var index = UserPlanStore.LoadIndex();
+        var id = index.LastPlanId ?? index.Plans.FirstOrDefault()?.Id;
+        var plan = string.IsNullOrEmpty(id) ? null : UserPlanStore.LoadPlan(id!);
+        var keys = new HashSet<string>(plan?.Items.Select(item => item.Key) ?? Enumerable.Empty<string>(), StringComparer.Ordinal);
         foreach (var row in AllRows)
-            row.RefreshFavoriteIcon(IsRowInActivePlan(row), _toolTip);
-    }
-
-    private bool IsRowInActivePlan(SettingRow row)
-    {
-        var key = CatalogFieldNameOf(row.Help);
-        return !string.IsNullOrEmpty(key) && UserPlanStore.IsInActivePlan(key!);
+            row.RefreshFavoriteIcon(keys.Contains(CatalogFieldNameOf(row.Help) ?? ""), _toolTip);
     }
 
     private void ToggleFavoriteForRow(SettingRow row)
@@ -3019,12 +3048,12 @@ internal sealed class MainForm : Form
         }
 
         _restore.Visible = true;
-        _restore.Enabled = _inBatchMode;
+        _restore.Enabled = _inBatchMode && _baselineState is not null;
 
         // 嵌入页也允许点「应用」：即时页会提示已写入；需批量写的页才真正 ApplyToSystem
         var onEmbedded = !_inBatchMode && _embeddedPage is IEmbeddedSettingsPage;
         _apply.Visible = true;
-        _apply.Enabled = _inBatchMode || onEmbedded;
+        _apply.Enabled = _baselineState is not null && (_inBatchMode || onEmbedded);
 
         if (_toolTip is not null && _apply is not null)
         {
@@ -3189,7 +3218,6 @@ internal sealed class MainForm : Form
         {
             var bg = i % 2 == 0 ? AppTheme.SurfaceCard : AppTheme.RowAlt;
             rows[i].Mount(body, i * rowH, rowH, bg, section.Width, _toolTip, ShowHelp, ShowRecipeDialog, ToggleFavoriteForRow);
-            rows[i].RefreshFavoriteIcon(IsRowInActivePlan(rows[i]), _toolTip);
         }
 
         void Toggle(object? _, EventArgs __)
@@ -3485,10 +3513,18 @@ internal sealed class MainForm : Form
     /// <summary>
     /// 按侧栏标签页归类：本机实际未达推荐，且有效强度为强烈推荐/推荐的条目。
     /// </summary>
-    internal IReadOnlyList<TabOptimizeGroup> CollectTabOptimizeFindings(bool refreshFromSystem)
+    internal async Task<IReadOnlyList<TabOptimizeGroup>> CollectTabOptimizeFindings(
+        bool refreshFromSystem, System.Threading.CancellationToken cancellationToken)
     {
         if (refreshFromSystem)
-            BindFromSystem(fullScan: false);
+        {
+            var state = await Task.Run(() => Optimizer.Read(fullScan: false));
+            cancellationToken.ThrowIfCancellationRequested();
+            if (IsDisposed) return Array.Empty<TabOptimizeGroup>();
+            Bind(state, updateCurrentValues: true);
+            _uiDirty = false;
+            RefreshFavoriteStars();
+        }
 
         var facts = _systemFacts;
         var hide = _hideIncompatible.Checked;
@@ -3536,7 +3572,10 @@ internal sealed class MainForm : Form
         var serviceTab = AppLang.L("服务优化", "Service optimize");
         try
         {
-            foreach (var svc in ServiceOptimizeHelper.LoadApplicable(installedOnly: true))
+            var services = await Task.Run(() => ServiceOptimizeHelper.LoadApplicable(installedOnly: true));
+            cancellationToken.ThrowIfCancellationRequested();
+            if (IsDisposed) return Array.Empty<TabOptimizeGroup>();
+            foreach (var svc in services)
             {
                 if (!svc.CanOptimize)
                     continue;
