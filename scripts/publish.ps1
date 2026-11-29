@@ -319,11 +319,12 @@ function Invoke-BuildInstaller([string]$PayloadExe, [string]$Version) {
         Remove-Item -LiteralPath $setupPath -Force -ErrorAction SilentlyContinue
     }
 
+    # 路径不含空格时不要加引号：.iss 里 "{#Define}" 已自带引号，/D 值里再带引号会被当成路径的一部分
     $defines = @(
         "/DMyAppVersion=$Version",
-        ('/DMyAppSource="' + $PayloadExe + '"'),
-        ('/DMyAppIcon="' + $appIcon + '"'),
-        ('/DMyOutputDir="' + $dist + '"'),
+        "/DMyAppSource=$PayloadExe",
+        "/DMyAppIcon=$appIcon",
+        "/DMyOutputDir=$dist",
         "/DMyOutputName=$outName"
     )
 
