@@ -4,6 +4,12 @@ All notable changes to SrvDesk are documented here.
 
 ## [Unreleased]
 
+## [1.0.189] - 2026-11-29
+
+### Added
+
+- Tools → Default install path → Move installed: copy Program Files folders off C: and leave NTFS junctions at the old paths
+
 ## [1.0.188] - 2026-11-29
 
 ### Fixed

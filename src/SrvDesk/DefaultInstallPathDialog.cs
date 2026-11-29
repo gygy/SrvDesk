@@ -24,8 +24,8 @@ internal sealed class DefaultInstallPathDialog : Form
         StartPosition = FormStartPosition.CenterParent;
         Font = UiFit.UiFont;
         BackColor = AppTheme.Surface;
-        ClientSize = UiScale.Size(580, 380);
-        MinimumSize = UiScale.Size(540, 360);
+        ClientSize = UiScale.Size(620, 420);
+        MinimumSize = UiScale.Size(580, 400);
 
         var body = ThemedSettingsChrome.CreateBodyPanel();
         body.AutoScroll = false;
@@ -90,7 +90,7 @@ internal sealed class DefaultInstallPathDialog : Form
             AutoSize = true,
             AutoSizeMode = AutoSizeMode.GrowAndShrink,
             FlowDirection = FlowDirection.LeftToRight,
-            WrapContents = false,
+            WrapContents = true,
             Padding = new Padding(0, UiScale.S(8), 0, 0),
         };
         UiBuffer.ConfigureNoScrollRow(actions);
@@ -105,6 +105,17 @@ internal sealed class DefaultInstallPathDialog : Form
         _restore.Margin = new Padding(UiScale.S(8), 0, 0, 0);
         _restore.Click += (_, _) => RestoreDefault();
         actions.Controls.Add(_restore);
+
+        var migrate = ThemedSettingsChrome.CreateButton(AppLang.L("迁移已安装…", "Move installed…"), false);
+        UiFit.FitButton(migrate, padding: 24);
+        migrate.Margin = new Padding(UiScale.S(8), 0, 0, 0);
+        migrate.Click += (_, _) =>
+        {
+            using var d = new ProgramFilesMigrateDialog();
+            d.ShowDialog(this);
+            Reload();
+        };
+        actions.Controls.Add(migrate);
 
         _status.Dock = DockStyle.Fill;
         _status.ForeColor = AppTheme.TextMute;
