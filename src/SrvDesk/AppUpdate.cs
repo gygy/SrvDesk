@@ -25,12 +25,24 @@ internal static class AppUpdate
 {
     public const string RepoApiLatest = "https://api.github.com/repos/gygy/SrvDesk/releases/latest";
     public const string ReleasesPage = "https://github.com/gygy/SrvDesk/releases";
+    public const string ReleasesLatestHtml = "https://github.com/gygy/SrvDesk/releases/latest";
+    public const string ReleasesAtom = "https://github.com/gygy/SrvDesk/releases.atom";
 
     private static readonly string[] ApiMirrors =
     [
         RepoApiLatest,
         "https://ghproxy.net/" + RepoApiLatest,
         "https://mirror.ghproxy.com/" + RepoApiLatest,
+        "https://ghfast.top/" + RepoApiLatest,
+    ];
+
+    private static readonly string[] HtmlMirrors =
+    [
+        ReleasesLatestHtml,
+        "https://ghproxy.net/" + ReleasesLatestHtml,
+        "https://ghfast.top/" + ReleasesLatestHtml,
+        ReleasesAtom,
+        "https://ghproxy.net/" + ReleasesAtom,
     ];
 
     public static void TryDeleteBackup()
@@ -52,7 +64,7 @@ internal static class AppUpdate
         {
             try
             {
-                var json = DownloadText(url, TimeSpan.FromSeconds(15));
+                var json = DownloadText(url, TimeSpan.FromSeconds(15), "application/vnd.github+json");
                 var info = ParseRelease(json);
                 if (info is null) continue;
                 info.IsNewer = IsNewer(info.Version, AppBrand.VersionText);
@@ -64,9 +76,28 @@ internal static class AppUpdate
             }
         }
 
+        // GitHub API 常被限流/墙掉；发布页 HTML / Atom 往往仍可访问。
+        foreach (var url in HtmlMirrors)
+        {
+            try
+            {
+                var body = DownloadText(url, TimeSpan.FromSeconds(20), "text/html,application/atom+xml,*/*");
+                var info = url.IndexOf("atom", StringComparison.OrdinalIgnoreCase) >= 0
+                    ? ParseAtomRelease(body)
+                    : ParseHtmlRelease(body);
+                if (info is null) continue;
+                info.IsNewer = IsNewer(info.Version, AppBrand.VersionText);
+                return info;
+            }
+            catch (Exception ex)
+            {
+                last = ex;
+            }
+        }
+
         throw new InvalidOperationException(
-            "无法检查更新。请确认能访问 GitHub Releases。\r\n" + ReleasesPage +
-            (last is null ? "" : "\r\n原因：" + last.Message));
+            "无法检查更新。请确认能访问 GitHub Releases，或用「打开发布页」手动下载。\r\n" + ReleasesPage +
+            (last is null ? "" : "\r\n原因：" + Describe(last)));
     }
 
     public static string DownloadAsset(AppReleaseInfo release, Action<int, string> progress, CancellationToken cancel)
@@ -82,10 +113,11 @@ internal static class AppUpdate
         }
 
         var urls = new List<string> { release.DownloadUrl };
-        if (release.DownloadUrl.IndexOf("ghproxy", StringComparison.OrdinalIgnoreCase) < 0)
+        if (release.DownloadUrl.IndexOf("://github.com/", StringComparison.OrdinalIgnoreCase) >= 0)
         {
             urls.Add("https://ghproxy.net/" + release.DownloadUrl);
             urls.Add("https://mirror.ghproxy.com/" + release.DownloadUrl);
+            urls.Add("https://ghfast.top/" + release.DownloadUrl);
         }
 
         EnsureTls();
@@ -227,6 +259,48 @@ internal static class AppUpdate
         }
     }
 
+    private static AppReleaseInfo? ParseHtmlRelease(string html)
+    {
+        if (string.IsNullOrWhiteSpace(html)) return null;
+        var tag = Regex.Match(html, @"/gygy/SrvDesk/releases/tag/(v?\d+(?:\.\d+){1,3})", RegexOptions.IgnoreCase);
+        if (!tag.Success)
+            tag = Regex.Match(html, @"/releases/tag/(v?\d+(?:\.\d+){1,3})", RegexOptions.IgnoreCase);
+        if (!tag.Success) return null;
+        var t = tag.Groups[1].Value.Trim();
+        var exe = Regex.Match(html,
+            @"https://github\.com/gygy/SrvDesk/releases/download/" + Regex.Escape(t) + @"/SrvDesk\.exe",
+            RegexOptions.IgnoreCase);
+        var download = exe.Success
+            ? exe.Value
+            : "https://github.com/gygy/SrvDesk/releases/download/" + t + "/SrvDesk.exe";
+        return new AppReleaseInfo
+        {
+            Tag = t,
+            Version = Normalize(t),
+            HtmlUrl = "https://github.com/gygy/SrvDesk/releases/tag/" + t,
+            Notes = "",
+            AssetName = "SrvDesk.exe",
+            DownloadUrl = download,
+        };
+    }
+
+    private static AppReleaseInfo? ParseAtomRelease(string xml)
+    {
+        if (string.IsNullOrWhiteSpace(xml)) return null;
+        var tag = Regex.Match(xml, @"/releases/tag/(v?\d+(?:\.\d+){1,3})", RegexOptions.IgnoreCase);
+        if (!tag.Success) return null;
+        var t = tag.Groups[1].Value.Trim();
+        return new AppReleaseInfo
+        {
+            Tag = t,
+            Version = Normalize(t),
+            HtmlUrl = "https://github.com/gygy/SrvDesk/releases/tag/" + t,
+            Notes = "",
+            AssetName = "SrvDesk.exe",
+            DownloadUrl = "https://github.com/gygy/SrvDesk/releases/download/" + t + "/SrvDesk.exe",
+        };
+    }
+
     private static AppReleaseInfo? FallbackParse(string json)
     {
         var tag = Regex.Match(json, "\"tag_name\"\\s*:\\s*\"([^\"]+)\"");
@@ -297,15 +371,29 @@ internal static class AppUpdate
         return text;
     }
 
-    private static string DownloadText(string url, TimeSpan timeout)
+    private static string DownloadText(string url, TimeSpan timeout, string? accept)
     {
-        using var handler = NewHandler();
-        using var client = new HttpClient(handler) { Timeout = timeout };
-        client.DefaultRequestHeaders.UserAgent.ParseAdd("SrvDesk/" + AppBrand.VersionText);
-        client.DefaultRequestHeaders.Accept.ParseAdd("application/vnd.github+json");
-        using var resp = client.GetAsync(url).GetAwaiter().GetResult();
-        resp.EnsureSuccessStatusCode();
-        return resp.Content.ReadAsStringAsync().GetAwaiter().GetResult();
+        Exception? last = null;
+        foreach (var useProxy in new[] { true, false })
+        {
+            try
+            {
+                using var handler = NewHandler(useProxy);
+                using var client = new HttpClient(handler) { Timeout = timeout };
+                client.DefaultRequestHeaders.TryAddWithoutValidation("User-Agent", "SrvDesk/" + AppBrand.VersionText);
+                if (!string.IsNullOrWhiteSpace(accept))
+                    client.DefaultRequestHeaders.TryAddWithoutValidation("Accept", accept);
+                using var resp = client.GetAsync(url).GetAwaiter().GetResult();
+                if (!resp.IsSuccessStatusCode)
+                    throw new HttpRequestException(((int)resp.StatusCode) + " " + resp.ReasonPhrase);
+                return resp.Content.ReadAsStringAsync().GetAwaiter().GetResult();
+            }
+            catch (Exception ex)
+            {
+                last = ex;
+            }
+        }
+        throw last ?? new InvalidOperationException("下载失败。");
     }
 
     private static void DownloadFile(string url, string dest, Action<int, string> progress, CancellationToken cancel)
@@ -333,19 +421,40 @@ internal static class AppUpdate
         progress(100, "下载完成 " + FormatSize(read));
     }
 
-    private static HttpClientHandler NewHandler()
+    private static HttpClientHandler NewHandler(bool useProxy = true)
     {
         var handler = new HttpClientHandler
         {
             AllowAutoRedirect = true,
             AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate,
-            UseProxy = true,
-            Proxy = WebRequest.GetSystemWebProxy(),
-            UseDefaultCredentials = true,
+            UseProxy = useProxy,
         };
-        try { handler.Proxy!.Credentials = CredentialCache.DefaultCredentials; }
-        catch { /* ignore */ }
+        if (useProxy)
+        {
+            handler.Proxy = WebRequest.GetSystemWebProxy();
+            handler.UseDefaultCredentials = true;
+            try { handler.Proxy!.Credentials = CredentialCache.DefaultCredentials; }
+            catch { /* ignore */ }
+        }
+        else
+        {
+            handler.Proxy = null;
+            handler.UseDefaultCredentials = false;
+        }
         return handler;
+    }
+
+    private static string Describe(Exception ex)
+    {
+        var parts = new List<string>();
+        for (var e = ex; e is not null; e = e.InnerException)
+        {
+            var m = (e.Message ?? "").Trim();
+            if (m.Length == 0) continue;
+            if (parts.Count == 0 || parts[parts.Count - 1] != m)
+                parts.Add(m);
+        }
+        return parts.Count == 0 ? ex.GetType().Name : string.Join(" → ", parts);
     }
 
     private static void EnsureTls()

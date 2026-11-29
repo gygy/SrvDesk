@@ -4,6 +4,12 @@ All notable changes to SrvDesk are documented here.
 
 ## [Unreleased]
 
+## [1.0.188] - 2026-11-29
+
+### Fixed
+
+- Check for updates: if GitHub API is blocked or rate-limited, fall back to the releases HTML/Atom page instead of failing with a generic send error
+
 ## [1.0.187] - 2026-11-29
 
 ### Added
