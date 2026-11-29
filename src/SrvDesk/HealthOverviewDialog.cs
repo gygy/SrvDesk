@@ -145,27 +145,28 @@ internal sealed class HealthOverviewDialog : Form
                 ? AppLang.L("未发现需优化项（已达推荐值）", "Nothing to optimize — matches recommendations")
                 : AppLang.Lf("待优化 {0} 项", "{0} items to optimize", total);
 
-            _rows.Clear();
-            _groups.Clear();
-            _scroll.SuspendLayout();
-            // 重建前列复位滚动，否则旧 AutoScrollPosition 会把新内容顶出一大块空白
-            try { _scroll.AutoScrollPosition = Point.Empty; }
-            catch { /* ignore */ }
-            _scroll.AutoScrollMinSize = Size.Empty;
-            while (_scroll.Controls.Count > 0)
-                _scroll.Controls[0].Dispose();
-            var y = 0;
-            var width = Math.Max(200, _scroll.ClientSize.Width - SystemInformation.VerticalScrollBarWidth - 4);
-            foreach (var g in groups)
+            using (UiBuffer.SuspendRedraw(_scroll))
             {
-                var panel = BuildCollapsibleGroup(g, width);
-                panel.Location = new Point(0, y);
-                _scroll.Controls.Add(panel);
-                y += panel.Height + UiScale.S(8);
+                _rows.Clear();
+                _groups.Clear();
+                // 重建前列复位滚动，否则旧 AutoScrollPosition 会把新内容顶出一大块空白
+                try { _scroll.AutoScrollPosition = Point.Empty; }
+                catch { /* ignore */ }
+                _scroll.AutoScrollMinSize = Size.Empty;
+                while (_scroll.Controls.Count > 0)
+                    _scroll.Controls[0].Dispose();
+                var y = 0;
+                var width = Math.Max(200, _scroll.ClientSize.Width - SystemInformation.VerticalScrollBarWidth - 4);
+                foreach (var g in groups)
+                {
+                    var panel = BuildCollapsibleGroup(g, width);
+                    panel.Location = new Point(0, y);
+                    _scroll.Controls.Add(panel);
+                    y += panel.Height + UiScale.S(8);
+                }
+                LayoutGroups();
+                ResetScrollTop();
             }
-            _scroll.ResumeLayout(true);
-            LayoutGroups();
-            ResetScrollTop();
         }
         catch (Exception ex)
         {
