@@ -24,8 +24,8 @@ internal sealed class UserFoldersLocationDialog : Form
         StartPosition = FormStartPosition.CenterParent;
         Font = UiFit.UiFont;
         BackColor = AppTheme.Surface;
-        ClientSize = UiScale.Size(580, 400);
-        MinimumSize = UiScale.Size(540, 380);
+        ClientSize = UiScale.Size(620, 520);
+        MinimumSize = UiScale.Size(580, 500);
 
         var body = ThemedSettingsChrome.CreateBodyPanel();
         body.AutoScroll = false;
@@ -48,9 +48,10 @@ internal sealed class UserFoldersLocationDialog : Form
             ColumnCount = 1,
             RowCount = 3,
         };
+        // 三行都按内容自适应：底部「应用到所选盘 / 恢复」不再被挤掉
         root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        root.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
+        root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
 
         var form = new TableLayoutPanel
         {
@@ -90,7 +91,7 @@ internal sealed class UserFoldersLocationDialog : Form
             AutoSize = true,
             AutoSizeMode = AutoSizeMode.GrowAndShrink,
             FlowDirection = FlowDirection.LeftToRight,
-            WrapContents = false,
+            WrapContents = true,
             Padding = new Padding(0, UiScale.S(8), 0, 0),
         };
         UiBuffer.ConfigureNoScrollRow(actions);

@@ -136,8 +136,8 @@ internal sealed class ProgramFilesMigrateDialog : Form
 
         _status.Text = _drive.Items.Count == 0
             ? AppLang.L("没有可用的非系统盘。", "No non-system fixed drive available.")
-            : AppLang.L("勾选要搬走的目录。原路径会留下联接，一般不用重装。正在运行的程序可能迁不走。",
-                "Check folders to move. A junction stays at the old path. Apps in use may fail to move.");
+            : AppLang.L("勾选要搬走的目录。先完整复制再留联接；请先退出对应软件。个别带服务/驱动的软件仍可能迁后异常，需重装。",
+                "Check folders to move. Full copy then junction; close those apps first. Some service/driver apps may still break and need reinstall.");
     }
 
     private void SetChecks(bool movableOnly, bool none = false)
@@ -179,9 +179,9 @@ internal sealed class ProgramFilesMigrateDialog : Form
             this,
             AppLang.L(
                 "将把 " + picked.Count + " 个目录迁到 " + drive.Root.TrimEnd('\\') +
-                "，并在 C 盘原路径建立目录联接。\r\n请先关闭正在使用的对应软件。",
+                "，并在 C 盘原路径建立目录联接。\r\n请先彻底退出对应软件（含托盘）。\r\n若联接失败会尝试回滚；迁后仍打不开的请重装到目标盘。",
                 "Move " + picked.Count + " folders to " + drive.Root.TrimEnd('\\') +
-                " and leave junctions on C:. Close those apps first."),
+                " and leave junctions on C:.\r\nFully quit those apps first.\r\nFailed junctions roll back; reinstall to the target drive if an app still won't start."),
             Text,
             MessageBoxButtons.OKCancel,
             MessageBoxIcon.Question);

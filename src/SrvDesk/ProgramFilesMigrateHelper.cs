@@ -31,9 +31,10 @@ internal static class ProgramFilesMigrateHelper
         "Microsoft.NET",
         "dotnet",
         "PackageManagement",
-        "WindowsPowerShell",
         "Application Verifier",
         "Uninstall Information",
+        "Common Files",
+        "Common Files (x86)",
     };
 
     internal sealed class FolderItem
@@ -110,6 +111,7 @@ internal static class ProgramFilesMigrateHelper
             }
         }
 
+        try { DesktopQuickActions.NotifyShellChanged(); } catch { /* ignore */ }
         return result;
     }
 
@@ -142,6 +144,10 @@ internal static class ProgramFilesMigrateHelper
         }
     }
 
+    /// <summary>
+    /// 跨盘迁移：先完整复制（含 ACL）→ 校验 → 删除源 → 建联接。
+    /// 建联接失败时尽量把目录搬回原路径，避免快捷方式断掉。
+    /// </summary>
     private static void MoveOne(string source, string dest)
     {
         if (IsReparsePoint(source))
@@ -153,25 +159,25 @@ internal static class ProgramFilesMigrateHelper
         if (!string.IsNullOrEmpty(destParent))
             Directory.CreateDirectory(destParent);
 
-        if (Directory.Exists(dest))
+        if (Directory.Exists(dest) && DirHasEntries(dest))
+            throw new InvalidOperationException(AppLang.L("目标已存在且非空。", "Destination already exists and is not empty."));
+
+        // 1) 完整复制（含安全描述符），不用 /MOVE：避免半删半留
+        RobocopyCopy(source, dest);
+        if (!Directory.Exists(dest) || !DirHasEntries(dest))
+            throw new InvalidOperationException(AppLang.L("复制到目标失败。", "Copy to destination failed."));
+
+        // 2) 删除源（必须先空出来才能在同名路径建联接）
+        try
         {
-            if (DirHasEntries(dest))
-                throw new InvalidOperationException(AppLang.L("目标已存在且非空。", "Destination already exists and is not empty."));
+            Directory.Delete(source, recursive: true);
         }
-
-        RobocopyMove(source, dest);
-
-        if (Directory.Exists(source))
+        catch (Exception ex)
         {
-            try
-            {
-                if (!DirHasEntries(source))
-                    Directory.Delete(source, false);
-            }
-            catch
-            {
-                /* 再试联接前必须没有同名目录 */
-            }
+            // 源删不掉：保留目标副本，原路径仍可用，不算致命
+            throw new InvalidOperationException(AppLang.L(
+                "文件仍被占用，未能搬走（原位置保留，目标盘有一份副本）：",
+                "Files in use; left original in place (a copy exists on the target drive): ") + ex.Message);
         }
 
         if (Directory.Exists(source))
@@ -179,15 +185,45 @@ internal static class ProgramFilesMigrateHelper
                 "源目录未清空（文件被占用）。请退出该软件后重试。",
                 "Source folder is not empty (files in use). Close the app and retry."));
 
-        CreateJunction(source, dest);
+        // 3) 建联接；失败则把数据搬回原路径，避免快捷方式失效
+        try
+        {
+            CreateJunction(source, dest);
+        }
+        catch (Exception jex)
+        {
+            try
+            {
+                if (Directory.Exists(dest))
+                {
+                    Directory.CreateDirectory(Path.GetDirectoryName(source) ?? ".");
+                    RobocopyCopy(dest, source);
+                    try { Directory.Delete(dest, recursive: true); } catch { /* best effort */ }
+                }
+            }
+            catch (Exception rex)
+            {
+                throw new InvalidOperationException(AppLang.L(
+                    "联接创建失败，且回滚也失败。数据可能在：",
+                    "Junction failed and rollback failed. Data may be at: ") + dest + " — " + jex.Message + " / " + rex.Message);
+            }
+
+            throw new InvalidOperationException(AppLang.L(
+                "联接创建失败，已回滚到原路径：",
+                "Junction failed; rolled back to the original path: ") + jex.Message);
+        }
+
+        if (!IsReparsePoint(source) || !Directory.Exists(dest))
+            throw new InvalidOperationException(AppLang.L("联接校验失败。", "Junction verification failed."));
     }
 
-    private static void RobocopyMove(string source, string dest)
+    private static void RobocopyCopy(string source, string dest)
     {
+        // /COPY:DATSOU = 数据+属性+时间+安全+所有者+审核；跨盘必须带 ACL，否则部分软件无法写自身目录
         var psi = new ProcessStartInfo
         {
             FileName = "robocopy.exe",
-            Arguments = "\"" + source + "\" \"" + dest + "\" /E /MOVE /COPY:DAT /DCOPY:DAT /R:1 /W:1 /NFL /NDL /NJH /NJS /NP",
+            Arguments = "\"" + source + "\" \"" + dest + "\" /E /COPY:DATSOU /DCOPY:DAT /R:2 /W:2 /NFL /NDL /NJH /NJS /NP",
             UseShellExecute = false,
             CreateNoWindow = true,
             RedirectStandardOutput = true,
@@ -205,7 +241,10 @@ internal static class ProgramFilesMigrateHelper
 
     private static void CreateJunction(string linkPath, string targetPath)
     {
-        Directory.CreateDirectory(Path.GetDirectoryName(linkPath) ?? ".");
+        var parent = Path.GetDirectoryName(linkPath);
+        if (!string.IsNullOrEmpty(parent))
+            Directory.CreateDirectory(parent);
+
         var psi = new ProcessStartInfo
         {
             FileName = "cmd.exe",

@@ -4,6 +4,13 @@ All notable changes to SrvDesk are documented here.
 
 ## [Unreleased]
 
+## [1.0.194] - 2026-12-01
+
+### Fixed
+
+- User folder locations dialog: Apply / Restore buttons were clipped; enlarged the window so they stay visible
+- Move installed programs: copy with ACLs, verify the junction, and roll back if the junction fails (avoids breaking shortcuts when the move only half-succeeds)
+
 ## [1.0.193] - 2026-11-29
 
 ### Changed
